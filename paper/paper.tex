@@ -1,0 +1,675 @@
+\documentclass{siamart171218}
+
+\newsiamremark{remark}{Remark}
+
+\headers{Predicting Flight Delays: J-1 vs. H-1}{S. Baroi}
+
+\title{Predicting Flight Delays a Day Ahead versus One Hour Ahead: \\
+The Role of Delay Propagation Through Aircraft Rotations\thanks{Submitted
+to the instructors, Advanced Data Analysis, HEC Lausanne, December 2026.}}
+
+\author{Sarah Baroi\thanks{HEC Lausanne, University of Lausanne
+(\email{sarah.baroi@unil.ch}). Individual semester project, Advanced Data
+Analysis, Autumn 2026.}}
+
+\begin{document}
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+Whether a flight delay can be predicted depends heavily on \emph{when} the
+prediction is made. A day before departure, only the published schedule is
+known; one hour before departure, the status of the specific aircraft on its
+previous leg is also known, because the same tail number is often still
+completing an earlier rotation. This project compares these two prediction
+horizons for U.S. domestic flights departing JFK airport (New York) in
+October 2026, labelling a flight delayed if it arrives 15 minutes or more
+after its scheduled time, following the U.S. Department of Transportation's
+own definition (14 CFR Part 234). At each horizon three approaches are
+compared: a historical (stratified) baseline that ignores all
+flight-specific information, Logistic Regression, and Gradient Boosting. On
+10{,}225 cleaned flight records, moving from the day-before (J-1) to the
+hour-before (H-1) horizon raises the Gradient Boosting model's accuracy from
+0.559 to 0.642, while its ROC-AUC rises only modestly (0.568 to 0.575);
+the delay-propagation feature (whether the same aircraft's previous flight
+landed late) is nonetheless the second most informative predictor at the
+H-1 horizon, behind only the scheduled departure hour. On this one-month,
+single-airport sample, the propagation feature changes \emph{how} the model
+decides (fewer false alarms, visible in the confusion matrix and in
+permutation importance) more clearly than it changes the aggregate ROC-AUC,
+which moves only modestly between the two horizons: this is consistent with the literature's finding
+that late-arriving aircraft is a major reported cause of U.S. flight delay,
+while also showing that, on a single month of data, a single propagation
+feature produces a real but modest and somewhat noisy effect at the
+aggregate-metric level.
+\end{abstract}
+
+\begin{keywords}
+flight delay prediction, delay propagation, aircraft rotation, gradient
+boosting, logistic regression, binary classification
+\end{keywords}
+
+\begin{AMS}
+62H30, 68T05, 90B06
+\end{AMS}
+
+% =====================================================================
+\section{Introduction}
+
+Flight delays are costly to passengers, airlines, and airports, and the cost
+is not symmetric in time: a delay known a day in advance can be absorbed by
+re-booking or schedule adjustment, while a delay that becomes apparent one
+hour before departure leaves almost no room to react. This asymmetry
+motivates the central question of this project: how much does prediction
+accuracy actually improve between these two moments, and what information
+specifically drives that improvement?
+
+The U.S. Department of Transportation's Bureau of Transportation Statistics
+(BTS) requires airlines to report, among other causes, a category called
+``late-arriving aircraft'': delay caused because the specific airframe
+assigned to a flight is still completing a previous leg \cite{bts-causes}.
+BTS figures and independent analyses have repeatedly identified this as the
+single largest reported cause of arrival delay in the U.S. system
+\cite{fleurquin2014}. This suggests that the identity of the aircraft
+carrying out a flight, not only the route or the carrier, should matter for
+prediction, but only once that aircraft's own recent history is knowable.
+One day before departure, the aircraft that will eventually operate a given
+flight is typically not even assigned yet; one hour before departure, it
+usually is, and its previous leg has typically already landed. This project
+builds exactly that one feature, in the simplest form that avoids
+information leakage, and measures how much it changes predictive
+performance at the one-hour horizon compared to the day-before horizon,
+where it cannot be used.
+
+Two further choices follow from this framing. First, the problem is treated
+as binary classification (delayed vs.\ not delayed) rather than regression
+on delay minutes, because operational decisions (re-booking, gate
+reassignment, crew scheduling) are usually threshold decisions, and because
+the official DOT/BTS definition of ``on-time'' is itself a threshold at 15
+minutes \cite{cfr234}. Second, a purely historical baseline is included
+alongside the two learned models, precisely because recent work on airport
+on-time-performance prediction has warned that historical delay-rate
+features can act as strong but potentially misleading proxies that
+correlate with delay without being causal \cite{lemay2026}; comparing a
+model that uses \emph{only} history against models that also use
+within-flight information makes that distinction explicit rather than
+implicit.
+
+% =====================================================================
+\section{The research question and the relevant literature}
+\label{sec:literature}
+
+\textbf{Research question.} Does adding a delay-propagation feature built
+from the operating aircraft's previous flight, available only close to
+departure, improve delay prediction over a day-before baseline that uses
+only the published schedule -- and if so, by how much, and is the gain
+concentrated in that feature or spread across many factors?
+
+\textbf{Delay propagation and aircraft rotations.} Fleurquin, Ramasco and
+Egu\'{i}luz \cite{fleurquin2014} study the U.S. air transportation network
+as a graph of aircraft rotations and show that delays propagate
+structurally through the sequence of flights a single aircraft performs in
+a day, rather than remaining confined to the flight on which they
+originate; they also document that the distribution of delays is heavy
+enough that late-arriving aircraft genuinely drive a disproportionate share
+of total system delay, not only a nominal reporting category. This is the
+direct motivation for the ``previous-flight delay'' feature used in this
+project: if propagation along aircraft rotations is a first-order effect
+of the system, a model that can see the previous leg's outcome should
+outperform one that cannot, even holding everything else about the flight
+fixed.
+
+\textbf{Machine learning approaches to delay prediction.} Chakrabarty
+\cite{chakrabarty2019} applies a Gradient Boosting Classifier to American
+Airlines flights connecting the five busiest U.S. airports and reports an
+arrival-delay prediction accuracy of 85.73\%, after hyperparameter tuning,
+using schedule- and route-level features. This is a useful reference point,
+but it is not directly comparable to the results reported in Section
+\ref{sec:results} below: that accuracy figure is computed on a much larger,
+multi-year, multi-airport population, whereas this project deliberately
+restricts itself to a single airport and a single month to keep the pipeline
+simple and fully explainable, and the paper does not report ROC-AUC or F1,
+which matter more under the class imbalance present in this project's data.
+Sternberg, Soares, Carvalho and Ogasawara's survey of the flight-delay
+prediction literature \cite{sternberg2017} confirms that Gradient Boosting
+and other tree-ensemble methods are consistently among the best-performing
+approaches across studies with very different data sets and feature sets,
+which supports the choice of Gradient Boosting as the non-linear model
+compared against Logistic Regression here.
+
+\textbf{The risk of proxy features.} Lemay and Bastin \cite{lemay2026}
+build gradient-boosting models of airport on-time performance using
+operational features including historical delay rates by flight number and
+by airline, and explicitly flag that such historical-rate features are
+strong predictors precisely because they summarize many underlying causes
+at once (equipment reliability, scheduling slack, crew patterns), which
+makes them informative but hard to interpret causally. This is the reason
+this project keeps the historical (stratified) baseline conceptually
+separate from the two learned models rather than folding a historical
+delay-rate feature into the same feature set: the baseline isolates how
+much predictive power comes from the base rate of delay alone, so that the
+contribution of the schedule- and propagation-based features in the two
+learned models can be read as an increment over that base rate rather than
+being entangled with it.
+
+\textbf{The official delay definition.} All of the above work, and this
+project, rely on the same threshold: under 14 CFR Part 234.1, a flight is
+``on-time'' if it arrives at the gate less than 15 minutes after its
+published arrival time, and ``late'' otherwise \cite{cfr234}; the Bureau of
+Transportation Statistics' own published cause categories list
+``late-arriving aircraft'' as one of five standard delay causes alongside
+air carrier, extreme weather, the National Aviation System, and security
+delays \cite{bts-causes}. Using this exact threshold, rather than an
+arbitrary one, keeps the labels used here consistent with how delay is
+measured and reported across the industry and the academic literature.
+
+\textbf{Positioning of this project.} Relative to \cite{chakrabarty2019}
+and \cite{sternberg2017}, this project trades a richer feature set (weather,
+multiple years, multiple airports) for a narrower, more controlled and more
+easily explainable comparison: exactly one additional feature
+(previous-flight delay) is added between the J-1 and H-1 scenarios, with
+everything else -- including the airport itself -- held fixed, so that the
+resulting change in performance can be attributed to that one mechanism
+rather than to a general increase in feature-set richness. This is closer
+in spirit to \cite{fleurquin2014}'s structural claim about propagation than
+to the broader applied-prediction literature, but it tests that claim with
+a supervised model and an explicit J-1 vs.\ H-1 comparison rather than with
+network statistics alone.
+
+% =====================================================================
+\section{The methodology applied}
+\label{sec:methodology}
+
+\textbf{Target.} A flight is labelled \texttt{cible = 1} if its arrival
+delay (\texttt{retard}) exceeds 15 minutes, and 0 otherwise, matching
+the DOT/BTS definition \cite{cfr234}.
+
+\textbf{Two prediction scenarios.} At the \emph{J-1} (day-before) horizon,
+only the carrier, destination, scheduled departure time and distance are
+assumed knowable (the departure airport itself, JFK, is not a feature since
+every flight in this project departs from there):
+\[
+\texttt{features}_{J1} = \{\texttt{compagnie},
+\texttt{arrivee}, \texttt{heure}, \texttt{distance}\}.
+\]
+At the \emph{H-1} (hour-before) horizon, one additional feature is added:
+whether the same aircraft's previous flight arrived late, and by how much.
+\[
+\texttt{features}_{H1} = \texttt{features}_{J1} \cup
+\{\texttt{retardavant}\}.
+\]
+\texttt{retardavant} is built by sorting flights by tail number
+(\texttt{avion}) and departure time, then walking through them with an
+explicit loop that keeps a plain dictionary mapping each aircraft to the
+delay of the most recent flight seen so far for that aircraft: for every
+flight, the value currently stored for its aircraft is used as
+\texttt{retardavant}, and only then is the dictionary updated with that
+flight's own delay. An aircraft's first flight in the data has no known
+predecessor and is assigned 0. Because the value used for a given flight
+always comes from a flight that is strictly earlier for that same
+aircraft, this cannot leak information from the future, and 83.8\% of
+flights in the cleaned data have a genuine previous flight for the same
+tail number rather than the fallback value.
+
+\textbf{Encoding and split.} Categorical variables are one-hot encoded with
+the first category dropped to avoid collinearity (\texttt{pd.get\_dummies(
+\ldots, drop\_first=True)}), giving 71 columns for J-1 and 72 for H-1.
+The data is sorted chronologically and split 80/20 by position, not at
+random: the model is trained on the earliest 80\% of flights and evaluated
+on the most recent 20\%, so that evaluation always predicts the future from
+the past, as a deployed system would have to.
+
+\textbf{Models.} Three models are fit at each horizon. (1) A historical
+baseline, \texttt{DummyClassifier(strategy="stratified")}, which draws
+predictions at random according to the training set's own delay rate,
+using no flight-specific information at all; its ROC-AUC is expected to be
+close to, though not exactly, 0.5, since its predictions do not depend on
+the input and can only rank positives above negatives by chance. (2)
+Logistic Regression with \texttt{class\_weight="balanced"} to counteract
+the class imbalance (roughly one flight in seven is delayed). (3)
+\texttt{HistGradientBoostingClassifier}, scikit-learn's histogram-based
+gradient boosting implementation, also with \texttt{class\_weight=
+"balanced"}.
+
+\textbf{Metrics.} Accuracy, F1-score and ROC-AUC are reported for every
+model and scenario. ROC-AUC is treated as the primary ranking metric
+because it is insensitive to the classification threshold and to class
+imbalance, both of which affect accuracy directly: a model that always
+predicts ``not delayed'' would already reach roughly 93\% accuracy on this
+project's test set without being useful.
+
+\textbf{Analysis of the Gradient Boosting model.} For the H-1 Gradient
+Boosting model, in addition to the three metrics above, a confusion matrix
+at the default 0.5 threshold and a permutation-importance analysis
+(\texttt{scoring="roc\_auc"}, 10 repeats) are computed, to see which
+features the model actually relies on, rather than relying on the
+aggregate metric alone. \texttt{HistGradientBoostingClassifier} does
+not expose a \texttt{.feature\_importances\_} attribute, so permutation
+importance -- which measures the drop in ROC-AUC when a single column's
+values are randomly shuffled -- is used instead.
+
+% =====================================================================
+\section{The data set: its source, and how it was cleaned}
+\label{sec:data}
+
+\textbf{Source.} The analysis uses the U.S. Bureau of Transportation
+Statistics' own raw monthly release, \emph{Airline On-Time Performance and
+Causes of Flight Delays}, for October 2026 (file
+\texttt{ONTIME.TD.202610.REL01.30NOV2026.zip}), the same reporting source
+used by \cite{fleurquin2014} and by the official BTS cause statistics
+\cite{bts-causes}. This is public, government-produced data. The raw file
+is a pipe-delimited text file with no header row, documented by its
+accompanying BTS ``Form 2A'' field layout; the columns used in this project
+(operating carrier, origin, destination, flight date, scheduled departure
+time, cancellation flag, arrival delay, tail number) were identified by
+their position in that layout and cross-checked arithmetically against
+several sample rows (e.g.\ scheduled time plus delay equal to actual time).
+Only flights departing \textbf{JFK} (New York) are kept, which gives a
+single, easily describable scope -- one airport, one month -- at the cost
+of a much smaller sample than a full-year, multi-airport data set would
+give.
+
+The raw BTS file does not itself include the great-circle distance between
+airports; it is recomputed here from the latitude and longitude of the
+origin and destination airports (table \texttt{aeroports\_coordonnees.csv},
+built with the \texttt{airportsdata} Python package, itself based on the
+public-domain OurAirports data), using the standard haversine
+(great-circle) formula. This is an approximation of the true flown
+distance -- compared against several known real-world city-pair distances,
+it is typically within a few percent of the official mileage -- but it is
+not identical to it, which is noted as a limitation in Section
+\ref{sec:results}.
+
+\textbf{Cleaning.} A flight is treated as cancelled when the raw file's
+cancellation-code field is non-blank (one of four standard BTS codes,
+A/B/C/D); such flights are dropped, since they have no arrival delay to
+predict, as are the small number of rows missing \texttt{avion},
+\texttt{retard} or \texttt{heure}. This leaves 10{,}225 flights, departing
+JFK across 7 operating carriers to 64 distinct destinations. The data is
+then sorted by aircraft and time to compute \texttt{retardavant} (Section
+\ref{sec:methodology}), and re-sorted chronologically for the train/test
+split.
+
+\textbf{Descriptive statistics.} The resulting data set is summarised in
+Table~\ref{tab:data}. The chronological 80/20 split places the cutoff on
+25 October 2026, giving 8{,}180 training flights and 2{,}045 test flights.
+The overall delay rate is 14.81\%, but it is \emph{not} stable within the
+month: 16.81\% in the training period versus 6.80\% in the test period
+(the last six days of October 2026). This gap is a direct consequence of
+using a single month of data -- a few unusually calm or unusually disrupted
+days can shift the delay rate noticeably -- and it is discussed again as a
+limitation in Section \ref{sec:results}, since it affects how the J-1 and
+H-1 results should be read.
+
+\begin{table}[h]
+\centering
+\caption{Data set summary (JFK, October 2026).}
+\label{tab:data}
+\begin{tabular}{lr}
+\toprule
+Quantity & Value \\
+\midrule
+Flights after cleaning & 10{,}225 \\
+Training flights & 8{,}180 \\
+Test flights & 2{,}045 \\
+Overall delay rate (\texttt{cible}=1) & 14.81\% \\
+Training-period delay rate & 16.81\% \\
+Test-period delay rate & 6.80\% \\
+Flights with a genuine previous flight (same tail number) & 83.8\% \\
+Distinct operating carriers / destinations & 7 / 64 \\
+Columns after one-hot encoding, J-1 / H-1 & 71 / 72 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{The implementation}
+\label{sec:implementation}
+
+The repository is organised into six notebooks, each covering one stage of
+the pipeline and able to run from top to bottom in a freshly started
+kernel: (1) loading the raw BTS file, filtering to JFK, computing distance
+and \texttt{retardavant}; (2) construction of the J-1 and H-1 feature
+sets and the chronological train/test split; (3) fitting and evaluating the
+three J-1 models; (4) fitting and evaluating the three H-1 models, together
+with the confusion matrix and permutation-importance analysis; (5) building
+the comparison table and the figures used in this paper; (6) a robustness
+check across three different train/test cutoffs and an inspection of the
+Logistic Regression coefficients. Each notebook reads its inputs from, and
+writes its outputs to, intermediate CSV files, so that no single notebook
+contains the whole analysis and each stage's output can be inspected
+independently.
+
+Within notebooks 3 and 4, every model is created, fitted and evaluated with
+its own explicit lines of code: there is no loop over a collection of
+models and no dictionary mapping model names to model objects, so that each
+model's training and evaluation can be read and explained on its own. Three
+short helper functions, kept in a single module (\texttt{notebooks/
+helpers.py}) and imported rather than copy-pasted, perform the repeated
+bookkeeping around that modelling code: \texttt{evaluation} computes
+and prints accuracy, F1 and ROC-AUC once a model's predictions already
+exist; \texttt{matrice} computes and saves the
+confusion-matrix breakdown; \texttt{importance}
+computes and saves the permutation-importance table. None of the three
+performs any fitting, prediction, or model-selection decision -- they exist
+only to avoid repeating the same short calculation six times (three models
+$\times$ two scenarios) verbatim, which the project's rule against
+duplicated code requires.
+
+% =====================================================================
+\section{Results}
+\label{sec:results}
+
+Table~\ref{tab:results} reports accuracy, F1 and ROC-AUC for all three
+models at both horizons. Figure~\ref{fig:roc} shows the same ROC-AUC
+values graphically. The historical baseline sits close to 0.5 ROC-AUC in
+both scenarios, as expected, and both learned models clearly beat it on
+ROC-AUC. Moving from J-1 to H-1, Gradient Boosting's accuracy rises
+noticeably, from 0.559 to 0.642, while its ROC-AUC rises only modestly
+(0.568 to 0.575); Logistic Regression's ROC-AUC moves from 0.539 to 0.565.
+Gradient Boosting outperforms Logistic Regression on accuracy at both
+horizons, consistent with \cite{sternberg2017}'s observation that
+tree-ensemble methods tend to dominate linear models on this type of
+problem, but on this one-month sample the ROC-AUC gain from adding the
+propagation feature is small and, for Gradient Boosting, within the noise
+visible in the robustness check below.
+
+\begin{table}[h]
+\centering
+\caption{Accuracy, F1-score and ROC-AUC by model and scenario (JFK, October 2026).}
+\label{tab:results}
+\begin{tabular}{llccc}
+\toprule
+Scenario & Model & Accuracy & F1 & ROC-AUC \\
+\midrule
+J-1 & Historical baseline & 0.782 & 0.075 & 0.480 \\
+J-1 & Logistic Regression & 0.521 & 0.134 & 0.539 \\
+J-1 & Gradient Boosting & 0.559 & 0.146 & 0.568 \\
+\midrule
+H-1 & Historical baseline & 0.782 & 0.075 & 0.480 \\
+H-1 & Logistic Regression & 0.556 & 0.140 & 0.565 \\
+H-1 & Gradient Boosting & 0.642 & 0.141 & 0.575 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/comparaisonrocauc.png}
+\caption{ROC-AUC by model, J-1 versus H-1.}
+\label{fig:roc}
+\end{figure}
+
+\textbf{Why the baseline's accuracy is high but not useful.} The historical
+baseline reaches the highest raw accuracy of the three models (0.782) by
+guessing ``not delayed'' most of the time, which works well on this
+imbalanced data (only 14.81\% of flights are delayed overall) but is
+exactly why its F1-score (0.075) is the lowest of the three: F1 penalises
+a model that rarely predicts the minority class, whereas plain accuracy
+does not. \texttt{class\_weight="balanced"} in the two learned models
+counteracts this by making the minority class (delayed flights) matter as
+much as the majority class during training, which is why both learned
+models flag many more flights as ``at risk'' and therefore show lower raw
+accuracy than the baseline despite being far more useful for actually
+identifying delays, as the confusion matrices below make clear.
+
+\textbf{Confusion matrices, J-1 and H-1 (Gradient Boosting, threshold
+0.5).} Table~\ref{tab:confusion} shows the breakdown at both horizons, so
+that the effect of adding \texttt{retardavant} can be read directly
+in the counts rather than only in the aggregate metrics. At J-1, of the 139
+genuinely delayed flights in the test set, 77 are correctly flagged
+(recall $\approx$ 55.4\%), with 840 false alarms. At H-1, recall falls
+to 60 of 139 ($\approx$ 43.2\%), but false alarms drop sharply, to
+654. In other words, on this test period the propagation feature's main
+visible effect at the default threshold is a large reduction in false
+alarms, at the cost of catching slightly fewer of the (few) delays that
+actually occurred in this particular test window -- a reminder that a
+single summary metric like ROC-AUC does not capture how a model's errors
+are distributed, and that results on a two-week test window this small can
+shift with a handful of flights.
+
+\begin{table}[h]
+\centering
+\caption{Confusion matrices, Gradient Boosting, threshold 0.5.}
+\label{tab:confusion}
+\begin{tabular}{llcc}
+\toprule
+Scenario & & Predicted on-time & Predicted delayed \\
+\midrule
+\multirow{2}{*}{J-1}
+ & Actually on-time & 1{,}066 & 840 \\
+ & Actually delayed & 62 & 77 \\
+\midrule
+\multirow{2}{*}{H-1}
+ & Actually on-time & 1{,}252 & 654 \\
+ & Actually delayed & 79 & 60 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Permutation importance, J-1 and H-1 (Gradient Boosting).} Table
+\ref{tab:importance} lists the ten most important features at each
+horizon, by mean drop in ROC-AUC when a column is randomly permuted. At
+J-1, where \texttt{retardavant} is not available, the scheduled
+departure hour dominates (0.0397), followed at a distance by distance
+itself and by several carrier dummies; no destination feature ranks very
+high individually at this horizon. At H-1, \texttt{retardavant}
+enters in \emph{second} place (0.0221) -- ahead of distance and of every
+carrier and destination feature -- while the departure-hour importance
+falls from 0.0397 to 0.0331, consistent with part of what the departure
+hour was proxying for (a busier, more delay-prone part of the day, when
+aircraft are more likely to already be running late) now being captured
+more directly by the propagation feature. This supports the project's
+research question: even on a single month of data from a single airport,
+delay propagation through aircraft rotations is a real, independently
+useful signal, though still smaller in magnitude than the departure-hour
+effect alone. The departure-hour pattern itself is shown in
+Figure~\ref{fig:hourly}.
+
+\begin{table}[h]
+\centering
+\caption{Top features by permutation importance (mean ROC-AUC drop, 10 repeats), J-1 versus H-1.}
+\label{tab:importance}
+\begin{tabular}{lc@{\qquad}lc}
+\toprule
+\multicolumn{2}{c}{J-1} & \multicolumn{2}{c}{H-1} \\
+Feature & Importance & Feature & Importance \\
+\midrule
+\texttt{heure} & 0.0397 & \texttt{heure} & 0.0331 \\
+\texttt{distance} & 0.0140 & \texttt{retardavant} & 0.0221 \\
+Carrier: AA & 0.0094 & \texttt{distance} & 0.0100 \\
+Carrier: DL & 0.0068 & Carrier: YX & 0.0049 \\
+Carrier: YX & 0.0052 & Dest: MIA & 0.0044 \\
+Dest: AUS & 0.0047 & Dest: SLC & 0.0034 \\
+Dest: DJT & 0.0032 & Dest: IND & 0.0032 \\
+Dest: SAN & 0.0031 & Dest: MCO & 0.0031 \\
+Dest: PWM & 0.0020 & Dest: CVG & 0.0030 \\
+Dest: CMH & 0.0019 & Dest: DJT & 0.0029 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/tauxretardparheure.png}
+\caption{Delay rate by scheduled departure hour.}
+\label{fig:hourly}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/importanceh1graphique.png}
+\caption{Permutation importance, Gradient Boosting, H-1 (top 10 features).}
+\label{fig:importance}
+\end{figure}
+
+\textbf{Robustness to the choice of train/test split.} All results above
+use an 80/20 chronological split. To check whether the H-1 Gradient
+Boosting result is an artefact of that particular cutoff date (25 October
+2026) rather than a stable property of the model, the same model is refit
+on two alternative chronological splits: 70/30 (cutoff 22 October 2026,
+3{,}068 test flights) and 90/10 (cutoff 28 October 2026, 1{,}023 test
+flights). Table~\ref{tab:robustness} shows that, unlike accuracy and F1,
+ROC-AUC moves by a non-trivial amount across the three splits (0.573 to
+0.632), which is expected given how little test data each split leaves
+(from about 1{,}000 to 3{,}000 flights) and how much the delay rate itself
+varies across different parts of the month, as already noted in
+Section~\ref{sec:data}. The honest reading of this check is that the
+headline H-1 ROC-AUC on this single month of JFK data is directionally
+informative but not a precise, stable number -- a direct consequence of
+using one airport and one month rather than a full year across several
+airports, as discussed further in the Limitations below.
+
+\begin{table}[h]
+\centering
+\caption{Gradient Boosting, H-1, under three chronological train/test splits.}
+\label{tab:robustness}
+\begin{tabular}{lccccc}
+\toprule
+Split & Test cutoff date & Test size & Accuracy & F1 & ROC-AUC \\
+\midrule
+70/30 & 2026-10-22 & 3{,}068 & 0.635 & 0.154 & 0.573 \\
+80/20 (main result) & 2026-10-25 & 2{,}045 & 0.642 & 0.141 & 0.575 \\
+90/10 & 2026-10-28 & 1{,}023 & 0.659 & 0.179 & 0.632 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Reading the Logistic Regression coefficients.} Because every
+feature here is either a 0/1 dummy or one of two unscaled numeric columns,
+coefficient magnitudes are only meaningfully comparable among the dummy
+variables, not against \texttt{heure} or \texttt{distance}. In the
+H-1 model, the five most negative coefficients (associated with a
+\emph{lower} predicted delay probability, all else equal) all belong to
+destinations: TPA ($-0.65$), ROC ($-0.63$), PWM ($-0.61$), SYR ($-0.51$)
+and BDL ($-0.46$); the five most positive likewise belong to destinations:
+SAN ($+0.44$), SNA ($+0.45$), MCI ($+0.48$), DJT ($+0.55$) and BOS
+($+0.84$). That the extremes on both sides are destination effects rather
+than carrier effects is itself notable for a single-airport sample: it
+suggests that, once the departure airport is fixed to JFK, the route flown
+matters more than which airline operates it, though confirming that
+claim rigorously would require controlling for route congestion and
+seasonal weather directly, which is beyond the scope of this project.
+
+% =====================================================================
+\section{Conclusion}
+
+This project set out to measure whether knowing a specific aircraft's
+previous-flight outcome, available only close to departure, meaningfully
+improves delay prediction over what is knowable a day ahead, using one
+month of real BTS data for a single airport (JFK). The answer is a
+qualified yes, but a more modest and noisier one than a larger data set
+would likely give: accuracy improves clearly for Gradient Boosting (0.559
+to 0.642) when the propagation feature is added, and that single feature
+is the second most important predictor in the H-1 model, behind only the
+scheduled departure hour -- yet ROC-AUC itself moves only modestly, and the
+robustness check shows that ROC-AUC on this one-month sample is itself
+fairly sensitive to exactly where the test period falls. This is
+consistent with the literature's finding that late-arriving aircraft is a
+leading cause of reported U.S. flight delay \cite{bts-causes,fleurquin2014},
+while also illustrating, very concretely, why that literature typically
+relies on much larger, multi-year, multi-airport samples: a single month
+at one airport is small enough that a handful of unusually calm or
+unusually disrupted days can visibly move the headline numbers.
+
+\textbf{Limitations.} (1) \texttt{retardavant} defaults to 0 for an
+aircraft's first observed flight, which is a simplifying assumption rather
+than a true absence of risk. (2) Logistic Regression is fit on raw,
+unscaled numeric features (e.g.\ \texttt{heure} and
+\texttt{distance} alongside 0/1 dummy columns), which produced a genuine
+convergence warning during fitting; feature scaling was deliberately left
+out to keep the modelling code simple and explicit, but it means the
+Logistic Regression results likely understate what that model could
+achieve. (3) All metrics are reported at a single, default 0.5 threshold,
+which, combined with \texttt{class\_weight="balanced"}, produces a
+particular and not necessarily optimal trade-off between missed delays and
+false alarms. (4) The delay-propagation feature captures only the
+immediately preceding flight of the same aircraft, not the full rotation
+history that \cite{fleurquin2014} model at the network level, nor other
+propagation channels such as shared crew or gate congestion. (5)
+\texttt{distance} is a great-circle approximation computed from airport
+coordinates, not the airline-reported flown distance, since the raw BTS
+file used here does not include it directly. (6) The data covers a single
+month (October 2026) and a single airport (JFK); as shown directly by the
+difference between the training-period (16.81\%) and test-period (6.80\%)
+delay rates, and by the spread of ROC-AUC values in the robustness check
+(0.573 to 0.632), results at this scale are noticeably sensitive to exactly
+which days fall into the test set, and are not guaranteed to generalise to
+another month, another airport, or a different mix of carriers and
+aircraft -- precisely the historical-rate caution raised by
+\cite{lemay2026} in a different form.
+
+\textbf{Future work.} The most direct extension would simply be more data:
+a full year, and more than one airport, would both shrink the noise visible
+in Table~\ref{tab:robustness} and make the J-1 vs.\ H-1 comparison more
+precise. Beyond scale, using the aircraft's full recent rotation (its last
+two or three flights, and the turnaround time between them) rather than
+only the single previous flight would test whether the propagation effect
+found here understates the true size of the mechanism \cite{fleurquin2014}
+describe at the network level; adding weather and airport-congestion
+features, in the spirit of \cite{lemay2026}, would also help separate the
+departure-hour effect found here into its weather-driven and purely
+network-driven components.
+
+% =====================================================================
+\begin{thebibliography}{9}
+
+\bibitem{chakrabarty2019}
+N. Chakrabarty, \emph{A Data Mining Approach to Flight Arrival Delay
+Prediction for American Airlines}, arXiv:1903.06740, 2019.
+
+\bibitem{fleurquin2014}
+P. Fleurquin, J. J. Ramasco, and V. M. Egu\'{i}luz, \emph{Characterization
+of Delay Propagation in the US Air-Transportation Network}, Transportation
+Journal, 53(3), 2014, pp.\ 330--344.
+
+\bibitem{lemay2026}
+X. Lemay and F. Bastin, \emph{Prediction of Airport On-Time Performance},
+arXiv:2601.00875, 2025.
+
+\bibitem{sternberg2017}
+A. Sternberg, J. Soares, D. Carvalho, and E. Ogasawara, \emph{A Review on
+Flight Delay Prediction}, arXiv:1703.06118, 2017.
+
+\bibitem{cfr234}
+U.S. Code of Federal Regulations, \emph{14 CFR Part 234 -- Airline Service
+Quality Performance Reports}, \S\,234.1, Definitions ``On-time'' and
+``Late or late flight''. Available at ecfr.gov.
+
+\bibitem{bts-causes}
+U.S. Bureau of Transportation Statistics, \emph{Airline On-Time Performance
+and Causes of Flight Delays}, bts.gov (accessed December 2026).
+
+\end{thebibliography}
+
+% =====================================================================
+\appendix
+\section{Declaration of tools used}
+
+Generative AI (Anthropic's Claude) was used in this project as follows.
+(1) Code review and restructuring for compliance with the project's
+requirements on notebook organisation (one stage per notebook, running
+top-to-bottom; requirement 4.8) and on not duplicating code used in more
+than one place (requirement 4.9) -- in both cases, the model logic itself
+(feature construction, model fitting, evaluation) was written by the
+student and left unchanged; Claude only reorganised it into notebooks and
+factored out three short helper functions handling metric computation,
+confusion-matrix analysis and permutation importance. (2) Loading and
+field-mapping of the raw October 2026 BTS file (identifying which of its
+71 unlabelled columns correspond to carrier, origin, destination, date,
+scheduled time, cancellation flag, arrival delay and tail number), verified
+against the BTS's own published field layout and cross-checked
+arithmetically; this included correcting an initial mis-identification of
+the cancellation-flag column, confirmed by checking the distribution of
+values in each candidate column against the four standard BTS cancellation
+codes (A/B/C/D) and recomputing the cleaned data set and all downstream
+results once the correct column was used. (3) Literature search and verification: Claude searched
+for and verified (by checking the original sources) the academic and
+regulatory references cited in Section \ref{sec:literature} and the
+bibliography. (4) Drafting assistance for the prose of this paper, based on
+the student's code, the student's own computed results, and the verified
+literature; the student directed the project's methodology, research
+question, choice of data source and scope, and all modelling decisions
+throughout.
+
+\end{document}
