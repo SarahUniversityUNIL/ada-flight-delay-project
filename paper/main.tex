@@ -122,7 +122,9 @@ The resulting dataset is summarised in Table 1. The chronological 80/20 split se
 
 The overall delay rate is 15.22\%, but it varies considerably between the two periods: 17.27\% of flights are delayed in the training set, compared with only 6.99\% in the test set, which covers the last six days of October 2026. This is the limitations of using data from a single month: a few unusually calm or disrupted days can have a noticeable impact on the overall delay rate which is an important element of this analysis, since model performance can be influenced by the change in distribution between the training and test periods; the issue is discussed more in Section 7.
 
-\subsection{Table 1. Data set summary (JFK, October 2026).}
+\begin{center}
+\textbf{Table 1. Data set summary (JFK, October 2026).}
+\end{center}
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.6667}}
@@ -199,7 +201,9 @@ Table 2 reports accuracy, F1-score and ROC-AUC for all three models at both pred
 \label{fig:rocauc}
 \end{figure}
 
-\subsection{Table 2. Accuracy, F1-score and ROC-AUC by model and scenario (JFK, October 2026).}
+\begin{center}
+\textbf{Table 2. Accuracy, F1-score and ROC-AUC by model and scenario (JFK, October 2026).}
+\end{center}
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1512}}
@@ -226,7 +230,9 @@ Why the baseline's accuracy is high but not useful. The stratified baseline reac
 
 Table 3 shows the breakdown at both horizons, so that the effect of adding retardavant can be read directly in the counts rather than only in the aggregate metrics. At J-1, of the 143 genuinely delayed flights in the test set, 81 are correctly flagged (recall $\approx$ 56.6\%), with 853 false alarms. At H-1, recall falls to 59 of 143 ($\approx$ 41.3\%), but false alarms drop too, to 452. So on test period the propagation feature's main visible effect at the default threshold is a large reduction in false alarms, at the cost of catching somewhat fewer of the delays that actually occurred in that particular test window, a reminder that a single summary metric like ROC-AUC does not capture how a model's errors are distributed, and that results on a test window this small can shift with a handful of flights.
 
-\subsection{Table 3. Confusion matrices, Gradient Boosting, threshold 0.5.}
+\begin{center}
+\textbf{Table 3. Confusion matrices, Gradient Boosting, threshold 0.5.}
+\end{center}
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1512}}
@@ -248,7 +254,9 @@ H-1 & Actually delayed & 84 & 59 \\
 
 Table 4 lists the ten most important features at each horizon, by mean drop in ROC-AUC when a column is randomly permuted. At J-1, where retardavant is not available, the scheduled departure hour dominates (0.0395), followed at a distance by distance itself and by several carrier dummies; no destination feature ranks very high individually at that horizon. At H-1, retardavant is now the single most important feature (0.0775) well ahead of departure hour (0.0377), which held the top spot at J-1 and ahead of distance and of every carrier and destination feature. Even on a single month of data from a single airport, delay propagation through aircraft rotations is not just a signal but, once it becomes available at H-1, the single most influential predictor in the model. It shows the model relies on retardavant, not that previous-flight delays directly cause the delay observed on the current flight.
 
-\subsection{Table 4. Top features by permutation importance (mean ROC-AUC drop, 10 repeats), J-1 versus H-1.}
+\begin{center}
+\textbf{Table 4. Top features by permutation importance (mean ROC-AUC drop, 10 repeats), J-1 versus H-1.}
+\end{center}
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2614}}
@@ -276,7 +284,9 @@ Dest: AUS & 0.0029 & Dest: SFO & 0.0011 \\
 
 All results above use an 80/20 chronological split. To check whether the H-1 Gradient Boosting result depends on the particular cutoff date (25 October 2026), the same model is refit on two alternative chronological splits: 70/30 (cutoff 22 October 2026, 3,068 test flights) and 90/10 (cutoff 28 October 2026, 1,023 test flights). Table 5 shows that ROC-AUC moves across the three splits (0.633 to 0.668), which is roughly expected given how little test data each split leaves (from about 1,000 to 3,000 flights) and how much the delay rate itself varies across different parts of the month, as already noted in Section 4. This check examines the sensitivity of model performance to different chronological cutoffs. The honest reading of this check is that the headline H-1 ROC-AUC on a single month of JFK data is directionally informative but not a precise, stable number whic is a direct consequence of using one airport and one month rather than a full year across several airports, as discussed further in the Limitations below.
 
-\subsection{Table 5. Gradient Boosting, H-1, under three chronological train/test splits.}
+\begin{center}
+\textbf{Table 5. Gradient Boosting, H-1, under three chronological train/test splits.}
+\end{center}
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1461}}
