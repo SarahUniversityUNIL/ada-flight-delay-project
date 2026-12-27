@@ -7,19 +7,22 @@ a la fin dans un kernel frais (regle 4.8) :
    filtrage sur un seul aeroport de depart (JFK), retrait des vols
    annules (code d'annulation A/B/C/D), calcul de la distance
    (coordonnees GPS des aeroports, `data/aeroports_coordonnees.csv`),
-   nettoyage, calcul de `cible` (retard >= 15 min) et de `retardavant`
+   nettoyage, calcul de `cible` (retard >= 15 min), de `retardavant`
    (retard du vol precedent du meme avion, via une boucle `for` explicite
-   et un dictionnaire).
+   et un dictionnaire) et de `jour` (jour de la semaine du vol).
    Sauvegarde `data/processed/donneespropres.csv`.
 2. `02_construction_features.ipynb` — construit les jeux de variables J-1
-   et H-1, encode en 0/1 (`get_dummies`), decoupe chronologiquement en
-   train/test (80/20). Sauvegarde les fichiers dans `data/processed/`.
+   (compagnie, destination, heure, distance, jour) et H-1 (les memes +
+   `retardavant`), encode en 0/1 (`get_dummies`), decoupe chronologiquement
+   en train/test (80/20). Sauvegarde les fichiers dans `data/processed/`.
 3. `03_modelisation_j1.ipynb` — scenario J-1 : baseline historique,
    regression logistique, gradient boosting.
 4. `04_modelisation_h1_et_analyse.ipynb` — scenario H-1, puis analyse du
    Gradient Boosting (matrice de confusion, importance par permutation).
 5. `05_resultats_et_graphiques.ipynb` — tableau de comparaison J-1 vs H-1
-   et les figures utilisees dans le papier (`paper/figures/`).
+   et les figures, dont celle utilisee dans le papier (Figure 1,
+   `paper/figures/comparaisonrocauc.png`, seul fichier de ce dossier
+   garde dans le depot).
 6. `06_robustesse_et_interpretation.ipynb` — verification de robustesse
    (splits 70/30, 80/20, 90/10) et coefficients de la regression logistique
    (H-1), pour que chaque tableau du papier soit reproductible par du code
