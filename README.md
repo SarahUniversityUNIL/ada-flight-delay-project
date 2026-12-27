@@ -7,7 +7,7 @@ a la fin dans un kernel frais (regle 4.8) :
    filtrage sur un seul aeroport de depart (JFK), retrait des vols
    annules (code d'annulation A/B/C/D), calcul de la distance
    (coordonnees GPS des aeroports, `data/aeroports_coordonnees.csv`),
-   nettoyage, calcul de `cible` (retard > 15 min) et de `retardavant`
+   nettoyage, calcul de `cible` (retard >= 15 min) et de `retardavant`
    (retard du vol precedent du meme avion, via une boucle `for` explicite
    et un dictionnaire).
    Sauvegarde `data/processed/donneespropres.csv`.
