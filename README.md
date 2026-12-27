@@ -19,7 +19,7 @@ a la fin dans un kernel frais (regle 4.8) :
    (compagnie, destination, heure, distance, jour) et H-1 (les memes +
    `retardavant`), encode en 0/1 (`get_dummies`), decoupe chronologiquement
    en train/test (80/20). Sauvegarde les fichiers dans `data/processed/`.
-3. `03_modelisation_j1.ipynb` — scenario J-1 : baseline historique,
+3. `03_modelisation_j1.ipynb` — scenario J-1 : baseline aleatoire stratifiee,
    regression logistique, gradient boosting.
 4. `04_modelisation_h1_et_analyse.ipynb` — scenario H-1, puis analyse du
    Gradient Boosting (matrice de confusion, importance par permutation).
