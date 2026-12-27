@@ -1,5 +1,9 @@
 # ADA — Prediction des retards de vols
 
+## Video de presentation (regle 4.2(d))
+
+https://youtu.be/vBcnPvY72TI
+
 Repartition en 6 notebooks, chacun couvrant une etape et tournant du debut
 a la fin dans un kernel frais (regle 4.8) :
 
