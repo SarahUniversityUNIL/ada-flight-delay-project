@@ -64,7 +64,7 @@ To what extent does incorporating information about the operating aircraft's pre
 
 Fleurquin, Ramasco and Eguiluz [2] study the US air transportation network by looking at aircraft rotations. They show that delays can spread from one flight to another through the sequence of flights operated by the same aircraft. They also show that late-arriving aircraft account for a significant share of total system delays. If delays are regularly passed on between consecutive flights, a model that includes information about the aircraft's previous flight should perform better than one that does not, even when all other flight characteristics remain the same.
 
-Chakrabarty [1] applies a Gradient Boosting Classifier to American Airlines flights connecting the five busiest airports in the United States and reports an arrival-delay prediction accuracy of 85.73\% after hyperparameter tuning. Chakrabartys study provides a useful reference, even though its results are not directly comparable with those presented in Section 6: Chakrabarty uses data covering several years and multiple airports, while my project focuses on a single airport and one month of data to keep the analysis more focused and easier to explain. In addition, the study does not report ROC-AUC or F1-score. F1-score is a single number between 0 and 1 that combines two things: of the flights the model flags as delayed, how many really were (precision), and of the flights that really were delayed, how many the model caught (recall). It is particularly relevant given the class imbalance in this project's dataset, since it does not reward a model simply for predicting the majority class. A survey by Sternberg, Soares, Carvalho and Ogasawara [4] also shows that Gradient Boosting and other tree-based ensemble methods generally achieve strong results across different studies and datasets.
+Chakrabarty [1] applies a Gradient Boosting Classifier to American Airlines flights connecting the five busiest airports in the United States and reports an arrival-delay prediction accuracy of 85.73\% after hyperparameter tuning. Chakrabartys study provides a useful reference, even though its results are not directly comparable with those presented in Section 6: Chakrabarty uses data covering several years and multiple airports, while my project focuses on a single airport and one month of data to keep the analysis more focused and easier to explain. The study also reports a ROC-AUC of 0.90 and an F1-score of 0.85. F1-score is a single number between 0 and 1 that combines two things: of the flights the model flags as delayed, how many really were (precision), and of the flights that really were delayed, how many the model caught (recall). It is particularly relevant given the class imbalance in this project's dataset, since it does not reward a model simply for predicting the majority class. A survey by Sternberg, Soares, Carvalho and Ogasawara [4] also shows that Gradient Boosting and other tree-based ensemble methods generally achieve strong results across different studies and datasets.
 
 Lemay and Bastin [3] use gradient-boosting models to predict airport on-time performance. Their models include operational features such as historical delay rates by flight number and airline. They point out that these features can be strong predictors because they capture several underlying factors at once like equipment reliability, scheduling flexibility, and crew patterns. this also makes their contribution difficult to interpret from a causal perspective. For that reason, the project keeps the stratified baseline separate from the two machine learning models instead of including historical delay rates as additional features. The baseline provides a reference based on the overall class distribution observed in the training data, making it easier to assess the additional predictive value of schedule-related and delay-propagation information in the other models.
 
@@ -155,9 +155,9 @@ The repository is organised into six notebooks, each covering a different stage 
 
 (2) creating the J-1 and H-1 feature sets and performing the chronological train/test split;
 
-(3) training and evaluating the three J-1 models;
+(3) training and evaluating the three J-1 models, which also includes the Gradient Boosting confusion matrix and permutation-importance analysis at J-1;
 
-(4) training and evaluating the three H-1 models, which also includes the Gradient Boosting confusion matrix and permutation-importance analysis at both J-1 and H-1;
+(4) training and evaluating the three H-1 models, which also includes the Gradient Boosting confusion matrix and permutation-importance analysis at H-1;
 
 (5) creating the comparison table and figures used in the paper; and
 
@@ -233,7 +233,7 @@ H-1 & Actually delayed & 75 & 68 \\
 
 \subsection{Permutation importance, J-1 and H-1 (Gradient Boosting)}
 
-Table 4 lists the ten most important features at each horizon, by mean drop in ROC-AUC when a column is randomly permuted. At J-1, where retardavant is not available, the scheduled departure hour dominates (0.0535), followed by several day-of-week indicators (Tuesday, 0.0303; Wednesday, 0.0170; Monday, 0.0114; Thursday, 0.0097), ahead of distance (0.0074) and the carrier dummies. At H-1, retardavant is now the single most important feature (0.0796), well ahead of departure hour (0.0527), which held the top spot at J-1, and ahead of the day-of-week indicators, distance, and every carrier and destination feature. Even on a single month of data from a single airport, delay propagation through aircraft rotations is not just a signal but, once it becomes available at H-1, the single most influential predictor in the model. It shows the model relies on retardavant, not that previous-flight delays directly cause the delay observed on the current flight.
+Table 4 lists the ten most important features at each horizon, by mean drop in ROC-AUC when a column is randomly permuted. At J-1, where retardavant is not available, the scheduled departure hour dominates (0.0534), followed by several day-of-week indicators (Tuesday, 0.0303; Wednesday, 0.0170; Monday, 0.0114; Thursday, 0.0097), ahead of distance (0.0074) and the carrier dummies. At H-1, retardavant is now the single most important feature (0.0796), well ahead of departure hour (0.0527), which held the top spot at J-1, and ahead of the day-of-week indicators, distance, and every carrier and destination feature. Even on a single month of data from a single airport, delay propagation through aircraft rotations is not just a signal but, once it becomes available at H-1, the single most influential predictor in the model. It shows the model relies on retardavant, not that previous-flight delays directly cause the delay observed on the current flight.
 
 \begin{center}
 \textbf{Table 4. Top features by permutation importance (mean ROC-AUC drop, 10 repeats), J-1 versus H-1.}
@@ -249,7 +249,7 @@ Table 4 lists the ten most important features at each horizon, by mean drop in R
 \bottomrule\noalign{}
 \endlastfoot
 \textbf{J-1 feature} & \textbf{Importance} & \textbf{H-1 feature} & \textbf{Importance} \\
-heure & 0.0535 & retardavant & 0.0796 \\
+heure & 0.0534 & retardavant & 0.0796 \\
 Day: Tuesday & 0.0303 & heure & 0.0527 \\
 Day: Wednesday & 0.0170 & Day: Tuesday & 0.0249 \\
 Day: Monday & 0.0114 & distance & 0.0213 \\
