@@ -29,8 +29,8 @@ def matrice(scenario, cibletest, prediction, fichier):
 
     pd.DataFrame(
         resultat,
-        index=["vrai_a_l_heure", "vrai_en_retard"],
-        columns=["predit_a_l_heure", "predit_en_retard"]
+        index=["vraialheure", "vraienretard"],
+        columns=["preditalheure", "preditenretard"]
     ).to_csv(fichier)
 
     return resultat
